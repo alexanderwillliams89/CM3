@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>AI Pose Coach Pro</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+
+<style>
+body {
+  margin: 0;
+  background: #111;
+  color: white;
+  text-align: center;
+  font-family: Arial;
+}
+
+.container {
+  position: relative;
+}
+
+video, canvas {
+  width: 100%;
+  max-height: 60vh;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.controls {
+  margin-top: 65vh;
+}
+
+button {
+  padding: 10px;
+  margin: 5px;
+  background: #ff4081;
+  border: none;
+  color: white;
+  border-radius: 8px;
+}
+
+#feedback {
+  margin-top: 10px;
+  font-size: 18px;
+}
+
+#score {
+  font-size: 22px;
+  font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🤖 AI Pose Coach Pro</h2>
+
+<div class="container">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+</div>
+
+<div class="controls">
+  <button onclick="startCamera('user')">Front</button>
+  <button onclick="startCamera('environment')">Back</button>
+  <button onclick="capturePhoto()">📸 Capture</button>
+</div>
+
+<div id="score">Score: 0%</div>
+<div id="feedback">Loading AI...</div>
+
+<script>
+let detector;
+
+const targetPose = {
+  left_wrist: { x: 0.3, y: 0.3 },
+  right_wrist: { x: 0.7, y: 0.3 },
+  left_ankle: { x: 0.4, y: 0.9 },
+  right_ankle: { x: 0.6, y: 0.9 }
+};
+
+async function initAI() {
+  const model = poseDetection.SupportedModels.MoveNet;
+
+  detector = await poseDetection.createDetector(model, {
+    modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING
+  });
+
+  document.getElementById("feedback").innerText = "AI Ready ✅";
+}
+
+async function startCamera(facingMode) {
+  const video = document.getElementById('video');
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facingMode }
+  });
+
+  video.srcObject = stream;
+
+  video.onloadeddata = () => detectPose();
+}
+
+async function detectPose() {
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+
+  const poses = await detector.estimatePoses(video);
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (poses.length > 0) {
+    const keypoints = poses[0].keypoints;
+
+    drawPoints(ctx, keypoints);
+    calculateScore(keypoints);
+    giveFeedback(keypoints);
+  }
+
+  requestAnimationFrame(detectPose);
+}
+
+function drawPoints(ctx, points) {
+  points.forEach(p => {
+    if (p.score > 0.5) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
+      ctx.fillStyle = "lime";
+      ctx.fill();
+    }
+  });
+}
+
+function calculateScore(points) {
+  let total = 0;
+  let count = 0;
+
+  points.forEach(p => {
+    if (targetPose[p.name]) {
+      let dx = p.x / video.videoWidth - targetPose[p.name].x;
+      let dy = p.y / video.videoHeight - targetPose[p.name].y;
+
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      total += (1 - dist);
+      count++;
+    }
+  });
+
+  let score = Math.max(0, Math.round((total / count) * 100));
+  document.getElementById("score").innerText = "Score: " + score + "%";
+}
+
+function giveFeedback(points) {
+  const leftWrist = points.find(p => p.name === "left_wrist");
+  const rightWrist = points.find(p => p.name === "right_wrist");
+
+  let msg = "Nice pose 😎";
+
+  if (leftWrist && leftWrist.y > 300) {
+    msg = "Raise your left hand 🙋‍♀️";
+  }
+
+  if (rightWrist && rightWrist.y > 300) {
+    msg = "Raise your right hand 🙋‍♀️";
+  }
+
+  document.getElementById("feedback").innerText = msg;
+}
+
+function capturePhoto() {
+  const canvas = document.getElementById("canvas");
+  const link = document.createElement("a");
+
+  link.download = "pose.png";
+  link.href = canvas.toDataURL();
+  link.click();
+}
+
+initAI();
+</script>
+
+</body>
+</html>
